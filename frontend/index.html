@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Centralized backend location. Empty (the default, used for the
+      existing same-origin Cloudflare deployment) means "use this page's
+      own origin" - unchanged behavior. When the frontend is hosted
+      separately (e.g. Vercel), the build process (frontend/build.mjs)
+      substitutes this with the Cloudflare Worker's absolute origin from
+      the TAPIN_BACKEND_ORIGIN environment variable. This is the ONLY
+      place the backend URL is configured; main.ts reads it from here.
+    -->
+    <meta name="tapin-backend-origin" content="%TAPIN_BACKEND_ORIGIN%" />
+    <title>TapIn - Human-in-the-loop Browser Agent</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">TapIn</span>
+          <span class="brand-tag">human-in-the-loop browser agent</span>
+        </div>
+        <div id="statusPill" class="status-pill" data-state="IDLE">Idle</div>
+      </header>
+
+      <main class="layout">
+        <section class="panel control-panel">
+          <h2>New run</h2>
+          <label for="goalInput">Goal</label>
+          <textarea id="goalInput" rows="3">Submit a $184.50 client dinner expense for Acme Corp, categorized as Meals</textarea>
+
+          <label for="urlInput">Starting URL</label>
+          <input id="urlInput" type="text" />
+
+          <button id="runBtn" class="primary-btn">Run demo</button>
+
+          <div id="errorBanner" class="banner banner-error" hidden></div>
+
+          <div class="section">
+            <h3>Activity timeline</h3>
+            <ol id="timeline" class="timeline"></ol>
+          </div>
+        </section>
+
+        <section class="panel view-panel">
+          <div id="humanBanner" class="banner banner-human" hidden>
+            <div>
+              <strong>Human needed.</strong>
+              <span>The agent hit a verification checkpoint it cannot complete itself.</span>
+            </div>
+            <div class="human-actions">
+              <a id="liveViewExternalLink" class="secondary-btn link-btn" href="#" target="_blank" rel="noopener" hidden>Open in new tab</a>
+              <button id="takeControlBtn" class="secondary-btn">Take control</button>
+              <button id="handBackBtn" class="secondary-btn" hidden>Hand back</button>
+            </div>
+          </div>
+
+          <div id="liveViewWrap" class="live-view-wrap">
+            <div id="liveViewPlaceholder" class="live-view-placeholder">
+              <p>Browser live view will appear here once a run starts.</p>
+            </div>
+            <iframe
+              id="liveViewFrame"
+              class="live-view-frame"
+              hidden
+              title="Live browser session"
+              allow="clipboard-read; clipboard-write"
+            ></iframe>
+          </div>
+          <p id="liveViewFallbackHint" class="muted-hint" hidden>
+            If the embedded view above doesn't load, use "Open in new tab".
+          </p>
+
+          <div id="completionCard" class="banner banner-done" hidden></div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

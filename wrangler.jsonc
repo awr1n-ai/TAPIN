@@ -1,0 +1,46 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tapin",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-19",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  // Comma-separated allowlist of cross-origin frontends permitted to call
+  // /api/*, e.g. a Vercel-hosted copy of frontend/. Not a secret - this is
+  // public CORS configuration. The Worker's own origin (the existing
+  // same-origin Cloudflare-hosted frontend) is always allowed regardless
+  // of this list. https://temporal-mixing-bumblebee.vercel.app is the real
+  // production domain of the Vercel project deployed 2026-12-20.
+  "vars": {
+    "ALLOWED_ORIGINS": "https://temporal-mixing-bumblebee.vercel.app,http://localhost:3000,http://localhost:5173"
+  },
+  "assets": {
+    "directory": "./frontend/dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/portal/*"]
+  },
+  "browser": {
+    "binding": "BROWSER",
+    "remote": true
+  },
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "TAPIN_AGENT",
+        "class_name": "TapInAgent"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["TapInAgent"]
+    }
+  ]
+}

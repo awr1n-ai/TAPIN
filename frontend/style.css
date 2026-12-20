@@ -1,0 +1,190 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b0d12;
+  --panel: #12151c;
+  --panel-border: #22262f;
+  --text: #e6e8ec;
+  --muted: #8a93a6;
+  --accent: #7c6fe8;
+  --accent-soft: #241f3d;
+  --amber: #f0b429;
+  --amber-soft: #3a2e10;
+  --green: #35c17a;
+  --green-soft: #113321;
+  --red: #ef5a5a;
+  --red-soft: #3a1414;
+  --blue: #4d9eff;
+}
+
+* { box-sizing: border-box; }
+
+/* .banner-human and .link-btn set their own `display`, which otherwise beats
+   the UA's [hidden] rule (author origin wins over user-agent origin
+   regardless of specificity). Without this, hidden elements with an
+   explicit display override render anyway. */
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+}
+
+.app { display: flex; flex-direction: column; min-height: 100vh; }
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.brand { display: flex; align-items: baseline; gap: 10px; }
+.brand-mark { font-weight: 800; font-size: 20px; letter-spacing: -0.02em; }
+.brand-tag { color: var(--muted); font-size: 13px; }
+
+.status-pill {
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: #1c202a;
+  color: var(--muted);
+  border: 1px solid var(--panel-border);
+}
+.status-pill[data-state="RUNNING"], .status-pill[data-state="RESUMED"] { background: #112947; color: var(--blue); border-color: #1c3f66; }
+.status-pill[data-state="NEEDS_HUMAN"], .status-pill[data-state="HUMAN_ACTIVE"] { background: var(--amber-soft); color: var(--amber); border-color: #5a4515; }
+.status-pill[data-state="DONE"] { background: var(--green-soft); color: var(--green); border-color: #1d5c3a; }
+.status-pill[data-state="FAILED"] { background: var(--red-soft); color: var(--red); border-color: #632424; }
+
+.layout {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  gap: 20px;
+  padding: 20px 24px 32px;
+}
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.panel h2 { margin: 0 0 16px; font-size: 16px; }
+.panel h3 { margin: 0 0 10px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+
+label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 14px 0 6px; }
+
+textarea, input[type="text"] {
+  width: 100%;
+  background: #0e1117;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 10px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  resize: vertical;
+}
+textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.primary-btn {
+  margin-top: 18px;
+  width: 100%;
+  padding: 12px;
+  border: none;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}
+.primary-btn:disabled { background: #3a3660; color: #8f8ab8; cursor: not-allowed; }
+
+.secondary-btn {
+  padding: 9px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--panel-border);
+  background: #1a1e27;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+.secondary-btn:hover:not(:disabled) { border-color: var(--accent); }
+.secondary-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.section { margin-top: 24px; flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.timeline li {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #0e1117;
+  border-left: 3px solid var(--panel-border);
+  font-family: "SFMono-Regular", Consolas, Menlo, monospace;
+}
+.timeline li.log-info { border-left-color: var(--blue); }
+.timeline li.log-warn { border-left-color: var(--amber); }
+.timeline li.log-error { border-left-color: var(--red); }
+.timeline time { color: var(--muted); margin-right: 8px; }
+
+.banner {
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+.banner-error { background: var(--red-soft); color: #ffb4b4; border: 1px solid #632424; }
+/* A Cloudflare capacity/rate limit is not an application bug - give it a
+   distinct, cooler styling instead of the same red as a real error. */
+.banner-error.banner-quota { background: var(--accent-soft); color: #cdc6ff; border: 1px solid #3a3365; }
+.banner-done { background: var(--green-soft); color: #baf2d2; border: 1px solid #1d5c3a; white-space: pre-line; }
+.banner-human {
+  background: var(--amber-soft); color: #ffe1a1; border: 1px solid #5a4515;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.banner-human strong { display: block; color: #ffd27a; }
+.human-actions { display: flex; gap: 8px; }
+.link-btn { text-decoration: none; display: inline-flex; align-items: center; }
+.muted-hint { color: var(--muted); font-size: 12px; margin: 0; }
+
+.view-panel { gap: 14px; }
+
+.live-view-wrap {
+  flex: 1;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+  background: #05060a;
+  min-height: 420px;
+  position: relative;
+}
+.live-view-placeholder {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: var(--muted); font-size: 13px; text-align: center; padding: 24px;
+}
+.live-view-frame { width: 100%; height: 100%; min-height: 420px; border: none; display: block; }
