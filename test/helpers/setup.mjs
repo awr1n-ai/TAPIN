@@ -17,7 +17,10 @@ let activeMock = null;
  * throws if the same specifier is mocked twice before the first is
  * restored, so restore any prior mock from this helper first.
  */
-export async function setupAgent(t, { puppeteerOpts = {}, aiOpts = {}, dbPath = ":memory:" } = {}) {
+export async function setupAgent(
+  t,
+  { puppeteerOpts = {}, aiOpts = {}, dbPath = ":memory:", bindingOpts = {} } = {},
+) {
   counter += 1;
   if (activeMock) {
     activeMock.restore();
@@ -29,10 +32,21 @@ export async function setupAgent(t, { puppeteerOpts = {}, aiOpts = {}, dbPath = 
 
   const { TapInAgent } = await import(`../../src/agent.ts?setup=${counter}`);
   const ctx = createFakeCtx(dbPath);
-  const env = { BROWSER: {}, AI: ai };
+  // env.BROWSER.closeSession(sessionId) - the Browser binding's own
+  // id-based cleanup, used when there's no live Browser object to call
+  // close()/disconnect() on (e.g. a failed reconnect).
+  const closeSessionCalls = [];
+  const browserBinding = {
+    async closeSession(sessionId) {
+      closeSessionCalls.push(sessionId);
+      if (bindingOpts.closeSessionThrows) throw new Error(bindingOpts.closeSessionThrows);
+      return { status: "closed" };
+    },
+  };
+  const env = { BROWSER: browserBinding, AI: ai };
   const agent = new TapInAgent(ctx, env);
 
-  return { agent, ctx, env, ai, browser };
+  return { agent, ctx, env, ai, browser, closeSessionCalls };
 }
 
 export function makeRequest(path, { method = "GET", body } = {}) {

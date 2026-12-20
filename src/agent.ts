@@ -172,6 +172,12 @@ export class TapInAgent extends DurableObject<Env> {
       browser = await puppeteer.connect(this.env.BROWSER, task.session_id);
     } catch (err) {
       await this.fail(`Could not reconnect to the browser session - it may have expired: ${describeError(err)}`);
+      // connect() failing means we never got a Browser object to close() or
+      // disconnect() - if the session is somehow still alive despite the
+      // failed reconnect (a transient error, not a genuinely expired
+      // session), this is the only way to end it instead of leaving it to
+      // its keep_alive timeout.
+      await this.closeSessionById(task.session_id);
       return Response.json({ ok: false, error: this.getTaskOrThrow().error }, { status: 502 });
     }
 
@@ -384,13 +390,35 @@ export class TapInAgent extends DurableObject<Env> {
     if (task.state === "NEEDS_HUMAN" || task.state === "HUMAN_ACTIVE") {
       await this.fail("Human checkpoint timed out - no response within the time limit");
       if (task.session_id) {
+        let closedViaConnect = false;
         try {
           const browser = await puppeteer.connect(this.env.BROWSER, task.session_id);
           await browser.close();
+          closedViaConnect = true;
         } catch {
-          // session likely already expired on its own
+          // session likely already expired on its own, or connect/close failed
+        }
+        if (!closedViaConnect) {
+          await this.closeSessionById(task.session_id);
         }
       }
+    }
+  }
+
+  /**
+   * Last-resort, idempotent cleanup for when we never got (or lost) a live
+   * Browser object to call close()/disconnect() on - e.g. a reconnect
+   * failure. Uses the Browser binding's own closeSession(sessionId), which
+   * Cloudflare's docs name as the explicit way to end a session by ID
+   * without a connection (see "Reuse sessions" / "Browser binding API").
+   * Never throws into the caller; closing an already-closed or nonexistent
+   * session is expected to be a safe no-op.
+   */
+  private async closeSessionById(sessionId: string): Promise<void> {
+    try {
+      await this.env.BROWSER.closeSession(sessionId);
+    } catch {
+      // best effort - the session may already be gone
     }
   }
 

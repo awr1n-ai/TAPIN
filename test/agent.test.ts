@@ -36,7 +36,7 @@ function navigateOnClick(submitTo = VERIFY_URL, continueTo = COMPLETE_URL) {
 }
 
 async function reachNeedsHuman(t, overrides = {}) {
-  const { agent, ctx, browser } = await setupAgent(t, {
+  const { agent, ctx, browser, closeSessionCalls } = await setupAgent(t, {
     puppeteerOpts: {
       sessionId: "sess-abc123",
       liveViewUrl: "https://live.browser.run/ui/view?mock-redacted",
@@ -45,19 +45,20 @@ async function reachNeedsHuman(t, overrides = {}) {
     },
     aiOpts: { fields: FIELDS, actionScript: ACTION_SCRIPT, ...overrides.aiOpts },
     dbPath: overrides.dbPath,
+    bindingOpts: overrides.bindingOpts,
   });
 
   await call(agent, "/init", { method: "POST", body: { goal: GOAL, url: START_URL } });
   await call(agent, "/start", { method: "POST" });
   await ctx._flush();
 
-  return { agent, ctx, browser };
+  return { agent, ctx, browser, closeSessionCalls };
 }
 
 async function reachHumanActiveVerified(t, overrides = {}) {
-  const { agent, ctx, browser } = await reachNeedsHuman(t, overrides);
+  const { agent, ctx, browser, closeSessionCalls } = await reachNeedsHuman(t, overrides);
   await call(agent, "/take-control", { method: "POST" });
-  return { agent, ctx, browser };
+  return { agent, ctx, browser, closeSessionCalls };
 }
 
 // ---------- 3. Duplicate Hand Back requests ----------
@@ -330,9 +331,10 @@ test("11d. a Live View request failure closes the session instead of leaving it 
   assert.equal(browser.calls.disconnect, 0);
 });
 
-test("11b. a reconnect failure during hand-back fails the task as an expired session, not a silent hang", async (t) => {
-  const { agent, ctx } = await reachHumanActiveVerified(t, {
+test("11b. a reconnect failure during hand-back fails the task as an expired session, not a silent hang, and closes it by ID", async (t) => {
+  const { agent, ctx, closeSessionCalls } = await reachHumanActiveVerified(t, {
     puppeteerOpts: {
+      sessionId: "sess-handback-reconnect-fail",
       tapinStatus: "verified",
       onClick: navigateOnClick(),
       connectThrows: "Failed to connect: 404 session not found",
@@ -344,6 +346,48 @@ test("11b. a reconnect failure during hand-back fails the task as an expired ses
 
   assert.equal(handBack.status, 502);
   assert.match(handBack.data.error, /may have expired/);
+  const status = await call(agent, "/status");
+  assert.equal(status.data.task.state, "FAILED");
+  // connect() failing means there was never a live Browser object to
+  // close()/disconnect() - the only way to end a possibly-still-alive
+  // session is env.BROWSER.closeSession(sessionId) directly.
+  assert.deepEqual(closeSessionCalls, ["sess-handback-reconnect-fail"]);
+});
+
+test("11e. a reconnect failure during the human-checkpoint timeout also closes the session by ID", async (t) => {
+  const { agent, ctx, closeSessionCalls } = await reachNeedsHuman(t, {
+    puppeteerOpts: {
+      sessionId: "sess-alarm-reconnect-fail",
+      connectThrows: "Failed to connect: 404 session not found",
+    },
+  });
+
+  await agent.alarm();
+  await ctx._flush();
+
+  const status = await call(agent, "/status");
+  assert.equal(status.data.task.state, "FAILED");
+  assert.match(status.data.task.error, /Human checkpoint timed out/);
+  assert.deepEqual(closeSessionCalls, ["sess-alarm-reconnect-fail"]);
+});
+
+test("11f. closeSessionById never throws even if the binding call itself fails (idempotent cleanup)", async (t) => {
+  const { agent, ctx } = await reachHumanActiveVerified(t, {
+    puppeteerOpts: {
+      sessionId: "sess-double-cleanup",
+      tapinStatus: "verified",
+      onClick: navigateOnClick(),
+      connectThrows: "Failed to connect: 404 session not found",
+    },
+    bindingOpts: { closeSessionThrows: "already closed" },
+  });
+
+  // Must not throw out of the request handler even though the binding's
+  // own closeSession() call fails.
+  const handBack = await call(agent, "/hand-back", { method: "POST" });
+  await ctx._flush();
+
+  assert.equal(handBack.status, 502);
   const status = await call(agent, "/status");
   assert.equal(status.data.task.state, "FAILED");
 });
