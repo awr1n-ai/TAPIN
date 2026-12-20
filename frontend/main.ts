@@ -145,8 +145,14 @@ function renderTask(task: TaskRow): void {
     liveViewPlaceholder.hidden = false;
     liveViewPlaceholder.textContent = "Run complete. Start another run to watch it again.";
     completionCard.hidden = false;
+    const receiptLine = Array.from(timeline.querySelectorAll("li"))
+      .map((li) => li.textContent ?? "")
+      .find((text) => text.includes("Expense submission completed"));
+    const reference = receiptLine?.match(/\(reference ([^)]+)\)/)?.[1];
     completionCard.textContent =
-      `Done.\nGoal: ${task.goal}\nStarted: ${new Date(task.created_at).toLocaleTimeString()}\n` +
+      `Done.\nGoal: ${task.goal}\n` +
+      (reference ? `Reference: ${reference}\n` : "") +
+      `Started: ${new Date(task.created_at).toLocaleTimeString()}\n` +
       `Finished: ${new Date(task.updated_at).toLocaleTimeString()}`;
     runBtn.disabled = false;
     runBtn.textContent = "Run demo";

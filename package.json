@@ -8,6 +8,7 @@
     "deploy": "npm run build:frontend && wrangler deploy",
     "build:frontend": "node frontend/build.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p frontend/tsconfig.json",
+    "test": "node --experimental-transform-types --experimental-test-module-mocks --test test/*.test.ts",
     "cf-typegen": "wrangler types"
   },
   "devDependencies": {

@@ -1,0 +1,11 @@
+import { pathToFileURL } from "node:url";
+
+export async function resolve(specifier, context, nextResolve) {
+  if (specifier === "cloudflare:workers") {
+    return {
+      url: pathToFileURL("./fake-do.mjs").href,
+      shortCircuit: true,
+    };
+  }
+  return nextResolve(specifier, context);
+}
