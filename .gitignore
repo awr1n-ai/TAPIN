@@ -4,3 +4,5 @@ dist/
 frontend/dist/
 .dev.vars
 *.log
+.vercel
+.env*
