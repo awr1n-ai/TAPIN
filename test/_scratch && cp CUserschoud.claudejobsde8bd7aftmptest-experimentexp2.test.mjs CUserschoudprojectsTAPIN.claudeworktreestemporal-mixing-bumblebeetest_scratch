@@ -1,6 +1,0 @@
-import puppeteer from "@cloudflare/puppeteer";
-
-export async function doLaunch(): Promise<string> {
-  const browser = await puppeteer.launch({}, {});
-  return browser.sessionId();
-}
