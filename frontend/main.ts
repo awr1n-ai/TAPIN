@@ -51,19 +51,64 @@ let socket: WebSocket | null = null;
 let reconnectAttempts = 0;
 let reconnectTimer: number | null = null;
 
+// Matches the Browser Rendering error text this app actually produces
+// ("Could not create a browser session: Unable to create new browser:
+// code: 429: message: Rate limit exceeded") as well as its other phrasings,
+// so a Cloudflare capacity limit reads as exactly that - not an app bug.
+const QUOTA_ERROR_PATTERN = /\b429\b|rate limit|too many requests|capacity/i;
+const QUOTA_COOLDOWN_SECONDS = 60;
+let quotaCooldownUntil: number | null = null;
+let quotaCooldownTimer: number | null = null;
+
 function setStatus(state: TaskState | "IDLE"): void {
   statusPill.dataset.state = state;
   statusPill.textContent = state.replace("_", " ").toLowerCase();
+}
+
+function updateQuotaCooldownLabel(): void {
+  if (!quotaCooldownUntil) return;
+  const remaining = Math.max(0, Math.ceil((quotaCooldownUntil - Date.now()) / 1000));
+  runBtn.textContent = `Cloudflare capacity limited (${remaining}s)`;
+}
+
+// Once we know a run just failed on Cloudflare's own capacity limit,
+// don't let "Run demo" be clicked again immediately - that would only
+// produce the same 429 and, per Cloudflare's own guidance, risks counting
+// against the limit further. This is a short, visible cooldown, not a
+// claim about exactly when the real quota resets (that can be minutes to
+// a full day, and this app has no way to know which from the client).
+function applyQuotaCooldown(): void {
+  quotaCooldownUntil = Date.now() + QUOTA_COOLDOWN_SECONDS * 1000;
+  runBtn.disabled = true;
+  updateQuotaCooldownLabel();
+  if (quotaCooldownTimer) window.clearInterval(quotaCooldownTimer);
+  quotaCooldownTimer = window.setInterval(() => {
+    if (!quotaCooldownUntil || Date.now() >= quotaCooldownUntil) {
+      if (quotaCooldownTimer) window.clearInterval(quotaCooldownTimer);
+      quotaCooldownTimer = null;
+      quotaCooldownUntil = null;
+      runBtn.disabled = false;
+      runBtn.textContent = "Run demo";
+      return;
+    }
+    updateQuotaCooldownLabel();
+  }, 1000);
 }
 
 function showError(message: string | null): void {
   if (!message) {
     errorBanner.hidden = true;
     errorBanner.textContent = "";
+    errorBanner.classList.remove("banner-quota");
     return;
   }
+  const isQuotaError = QUOTA_ERROR_PATTERN.test(message);
+  errorBanner.classList.toggle("banner-quota", isQuotaError);
   errorBanner.hidden = false;
-  errorBanner.textContent = message;
+  errorBanner.textContent = isQuotaError
+    ? `Cloudflare capacity limit reached - this is not a TapIn bug. ${message}`
+    : message;
+  if (isQuotaError) applyQuotaCooldown();
 }
 
 function addTimelineEntry(ts: number, level: EventRow["type"], message: string): void {
@@ -99,8 +144,12 @@ function renderTask(task: TaskRow): void {
 
   if (task.state === "FAILED") {
     showError(task.error ?? "The run failed.");
-    runBtn.disabled = false;
-    runBtn.textContent = "Run demo";
+    // showError() itself applies a cooldown when the message looks like a
+    // Cloudflare capacity limit - don't immediately re-enable over that.
+    if (!quotaCooldownUntil) {
+      runBtn.disabled = false;
+      runBtn.textContent = "Run demo";
+    }
   } else if (task.state !== "DONE") {
     showError(null);
   }

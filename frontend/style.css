@@ -159,6 +159,9 @@ textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 
   margin-bottom: 14px;
 }
 .banner-error { background: var(--red-soft); color: #ffb4b4; border: 1px solid #632424; }
+/* A Cloudflare capacity/rate limit is not an application bug - give it a
+   distinct, cooler styling instead of the same red as a real error. */
+.banner-error.banner-quota { background: var(--accent-soft); color: #cdc6ff; border: 1px solid #3a3365; }
 .banner-done { background: var(--green-soft); color: #baf2d2; border: 1px solid #1d5c3a; white-space: pre-line; }
 .banner-human {
   background: var(--amber-soft); color: #ffe1a1; border: 1px solid #5a4515;

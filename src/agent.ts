@@ -240,7 +240,8 @@ export class TapInAgent extends DurableObject<Env> {
     try {
       browser = await puppeteer.launch(this.env.BROWSER, { keep_alive: BROWSER_KEEP_ALIVE_MS });
     } catch (err) {
-      await this.fail(`Could not create a browser session: ${describeError(err)}`);
+      const limitsNote = await this.describeLimitsIfRelevant(err);
+      await this.fail(`Could not create a browser session: ${describeError(err)}${limitsNote}`);
       return;
     }
 
@@ -269,8 +270,12 @@ export class TapInAgent extends DurableObject<Env> {
       await this.requestHumanHandoff(browser, page);
     } catch (err) {
       await this.fail(describeError(err));
+      // This task is now terminally FAILED - nothing will ever reconnect to
+      // it, so close() the session outright rather than disconnect(), which
+      // would leave the remote browser alive (and billed) for up to
+      // BROWSER_KEEP_ALIVE_MS with nothing using it.
       try {
-        await browser.disconnect();
+        await browser.close();
       } catch {
         // best effort
       }
@@ -290,7 +295,13 @@ export class TapInAgent extends DurableObject<Env> {
       } as never)) as unknown as { devtoolsFrontendUrl: string };
       liveViewUrl = result.devtoolsFrontendUrl;
     } catch (err) {
-      await browser.disconnect();
+      // Also a terminal failure (fail() below) - close(), not disconnect(),
+      // for the same reason as runAutomation()'s catch block.
+      try {
+        await browser.close();
+      } catch {
+        // best effort
+      }
       await this.fail(`Could not open Live View for human handoff: ${describeError(err)}`);
       return;
     }
@@ -302,6 +313,32 @@ export class TapInAgent extends DurableObject<Env> {
 
     await browser.disconnect(); // release our client only; the session (and Live View) stay alive
     await this.ctx.storage.setAlarm(Date.now() + HANDOFF_TIMEOUT_MS);
+  }
+
+  /**
+   * On a rate-limit-looking launch failure, best-effort enrich the stored
+   * error with puppeteer.limits() - a real, read-only account-state query
+   * (confirmed in @cloudflare/puppeteer's type definitions: it takes only
+   * the binding, never a launch option, and is Cloudflare's own documented
+   * way to distinguish daily-time vs concurrency vs acquisition-rate limits
+   * without attempting another launch). Never throws into the caller, and
+   * never itself creates a browser session.
+   */
+  private async describeLimitsIfRelevant(err: unknown): Promise<string> {
+    if (!/429|rate limit|too many requests/i.test(describeError(err))) return "";
+    try {
+      const limits = await puppeteer.limits(this.env.BROWSER);
+      const parts = [`${limits.activeSessions.length}/${limits.maxConcurrentSessions} concurrent sessions in use`];
+      if (limits.allowedBrowserAcquisitions <= 0) {
+        parts.push(`next acquisition allowed in ${Math.ceil(limits.timeUntilNextAllowedBrowserAcquisition / 1000)}s`);
+      }
+      if (typeof limits.usedBrowserTimeSeconds === "number") {
+        parts.push(`${limits.usedBrowserTimeSeconds}s of browser time used`);
+      }
+      return ` (Cloudflare limits: ${parts.join(", ")})`;
+    } catch {
+      return "";
+    }
   }
 
   private async finishAfterResume(

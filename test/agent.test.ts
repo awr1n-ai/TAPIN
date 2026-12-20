@@ -292,6 +292,44 @@ test("11a. a browser creation failure fails the task with the real error, not a 
   assert.match(status.data.task.error, /429/);
 });
 
+test("11c. a mid-run page error closes the session instead of leaving it orphaned", async (t) => {
+  const { agent, ctx, browser } = await setupAgent(t, {
+    puppeteerOpts: { gotoThrows: "Navigation timed out after 30000ms" },
+    aiOpts: { fields: FIELDS, actionScript: ACTION_SCRIPT },
+  });
+
+  await call(agent, "/init", { method: "POST", body: { goal: GOAL, url: START_URL } });
+  await call(agent, "/start", { method: "POST" });
+  await ctx._flush();
+
+  const status = await call(agent, "/status");
+  assert.equal(status.data.task.state, "FAILED");
+  assert.match(status.data.task.error, /Navigation timed out/);
+  assert.equal(browser.calls.close, 1, "a terminally failed task must close its session, not merely disconnect");
+  assert.equal(browser.calls.disconnect, 0);
+});
+
+test("11d. a Live View request failure closes the session instead of leaving it orphaned", async (t) => {
+  const { agent, ctx, browser } = await setupAgent(t, {
+    puppeteerOpts: {
+      sessionId: "sess-liveview-fail",
+      onClick: navigateOnClick(),
+      getLiveViewThrows: "Cloudflare.getLiveView failed: 500 internal error",
+    },
+    aiOpts: { fields: FIELDS, actionScript: ACTION_SCRIPT },
+  });
+
+  await call(agent, "/init", { method: "POST", body: { goal: GOAL, url: START_URL } });
+  await call(agent, "/start", { method: "POST" });
+  await ctx._flush();
+
+  const status = await call(agent, "/status");
+  assert.equal(status.data.task.state, "FAILED");
+  assert.match(status.data.task.error, /Could not open Live View/);
+  assert.equal(browser.calls.close, 1, "a terminally failed task must close its session, not merely disconnect");
+  assert.equal(browser.calls.disconnect, 0);
+});
+
 test("11b. a reconnect failure during hand-back fails the task as an expired session, not a silent hang", async (t) => {
   const { agent, ctx } = await reachHumanActiveVerified(t, {
     puppeteerOpts: {
