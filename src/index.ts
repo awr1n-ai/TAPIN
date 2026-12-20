@@ -23,12 +23,39 @@ export default {
       }
 
       if (url.pathname === "/api/tasks" && request.method === "POST") {
+        let payload: { goal?: unknown; url?: unknown };
+        try {
+          payload = await request.json();
+        } catch {
+          return jsonError("Request body must be JSON", 400);
+        }
+
+        // MVP scope guard: the agent may only ever drive this deployment's
+        // own mock portal, never an arbitrary attacker- or user-supplied
+        // destination. This is enforced here (the only public entry point
+        // that creates a task) before a Durable Object or browser session
+        // is ever created.
+        if (typeof payload.url === "string" && payload.url.trim()) {
+          let target: URL;
+          try {
+            target = new URL(payload.url.trim());
+          } catch {
+            return jsonError("That is not a valid URL", 400);
+          }
+          if (target.origin !== url.origin || !target.pathname.startsWith("/portal/")) {
+            return jsonError(
+              `This deployment only automates its own mock portal. Use a URL under ${url.origin}/portal/`,
+              400,
+            );
+          }
+        }
+
         const id = env.TAPIN_AGENT.newUniqueId();
         const stub = env.TAPIN_AGENT.get(id);
         const initResponse = await stub.fetch("https://tapin-agent/init", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: await request.text(),
+          body: JSON.stringify(payload),
         });
         if (!initResponse.ok) return initResponse;
         const body = (await initResponse.json()) as { ok: boolean; task: unknown };

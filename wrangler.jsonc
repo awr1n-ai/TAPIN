@@ -13,10 +13,12 @@
     "run_worker_first": ["/api/*", "/portal/*"]
   },
   "browser": {
-    "binding": "BROWSER"
+    "binding": "BROWSER",
+    "remote": true
   },
   "ai": {
-    "binding": "AI"
+    "binding": "AI",
+    "remote": true
   },
   "durable_objects": {
     "bindings": [

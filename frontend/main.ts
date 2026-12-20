@@ -40,6 +40,8 @@ const takeControlBtn = $<HTMLButtonElement>("takeControlBtn");
 const handBackBtn = $<HTMLButtonElement>("handBackBtn");
 const liveViewFrame = $<HTMLIFrameElement>("liveViewFrame");
 const liveViewPlaceholder = $<HTMLDivElement>("liveViewPlaceholder");
+const liveViewExternalLink = $<HTMLAnchorElement>("liveViewExternalLink");
+const liveViewFallbackHint = $<HTMLParagraphElement>("liveViewFallbackHint");
 const completionCard = $<HTMLDivElement>("completionCard");
 
 urlInput.value = `${location.origin}/portal/expense`;
@@ -86,6 +88,8 @@ function resetUiForNewRun(): void {
   handBackBtn.disabled = false;
   liveViewFrame.hidden = true;
   liveViewFrame.removeAttribute("src");
+  liveViewExternalLink.hidden = true;
+  liveViewFallbackHint.hidden = true;
   liveViewPlaceholder.hidden = false;
   liveViewPlaceholder.textContent = "Browser live view will appear here once a run starts.";
 }
@@ -99,6 +103,17 @@ function renderTask(task: TaskRow): void {
     runBtn.textContent = "Run demo";
   } else if (task.state !== "DONE") {
     showError(null);
+  }
+
+  if (task.state === "NEEDS_HUMAN" || task.state === "HUMAN_ACTIVE") {
+    if (task.live_view_url) {
+      liveViewExternalLink.href = task.live_view_url;
+      liveViewExternalLink.hidden = false;
+      liveViewFallbackHint.hidden = false;
+    }
+  } else {
+    liveViewExternalLink.hidden = true;
+    liveViewFallbackHint.hidden = true;
   }
 
   if (task.state === "NEEDS_HUMAN") {

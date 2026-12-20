@@ -160,6 +160,8 @@ textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 
 }
 .banner-human strong { display: block; color: #ffd27a; }
 .human-actions { display: flex; gap: 8px; }
+.link-btn { text-decoration: none; display: inline-flex; align-items: center; }
+.muted-hint { color: var(--muted); font-size: 12px; margin: 0; }
 
 .view-panel { gap: 14px; }
 

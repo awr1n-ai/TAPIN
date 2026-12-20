@@ -42,6 +42,7 @@
               <span>The agent hit a verification checkpoint it cannot complete itself.</span>
             </div>
             <div class="human-actions">
+              <a id="liveViewExternalLink" class="secondary-btn link-btn" href="#" target="_blank" rel="noopener" hidden>Open in new tab</a>
               <button id="takeControlBtn" class="secondary-btn">Take control</button>
               <button id="handBackBtn" class="secondary-btn" hidden>Hand back</button>
             </div>
@@ -59,6 +60,9 @@
               allow="clipboard-read; clipboard-write"
             ></iframe>
           </div>
+          <p id="liveViewFallbackHint" class="muted-hint" hidden>
+            If the embedded view above doesn't load, use "Open in new tab".
+          </p>
 
           <div id="completionCard" class="banner banner-done" hidden></div>
         </section>

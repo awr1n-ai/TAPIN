@@ -16,6 +16,16 @@ interface ExpenseFields {
   category: (typeof CATEGORIES)[number];
 }
 
+// The model never supplies a selector, value, or code - only one of these
+// fixed labels. Every label maps to a hardcoded, pre-written Puppeteer call
+// using our own validated field values, so a misbehaving or adversarial
+// model response can at worst pick the wrong (but still safe) step.
+const FORM_ACTIONS = ["type_payee", "type_description", "type_amount", "select_category", "submit", "done"] as const;
+type FormAction = (typeof FORM_ACTIONS)[number];
+const MAX_FORM_STEPS = 8;
+
+type AXNode = NonNullable<Awaited<ReturnType<Page["accessibility"]["snapshot"]>>>;
+
 /**
  * TapInAgent is the control-plane Durable Object for a single demo run.
  * One instance == one task. State machine, audit trail and the browser
@@ -256,9 +266,12 @@ export class TapInAgent extends DurableObject<Env> {
     const client = await page.createCDPSession();
     let liveViewUrl: string;
     try {
+      // expiresInMs is the deadline to *open* this link, matched to how long
+      // we'll wait for a human (HANDOFF_TIMEOUT_MS) - not the session's own
+      // keep_alive, which is separate and already longer (see launch()).
       const result = (await client.send("Cloudflare.getLiveView" as never, {
         mode: "tab",
-        expiresInMs: 300000,
+        expiresInMs: HANDOFF_TIMEOUT_MS,
       } as never)) as unknown as { devtoolsFrontendUrl: string };
       liveViewUrl = result.devtoolsFrontendUrl;
     } catch (err) {
@@ -330,26 +343,127 @@ export class TapInAgent extends DurableObject<Env> {
     return status === "verified";
   }
 
+  /**
+   * Snapshot -> AI decision -> validated action -> next snapshot. Each
+   * iteration reads the live accessibility tree, asks the model to pick ONE
+   * of a fixed set of action labels, and only then executes the hardcoded
+   * Puppeteer call for that label. The model's output is never treated as a
+   * selector, a value, or code - only ever matched against FORM_ACTIONS.
+   */
   private async fillExpenseForm(page: Page, fields: ExpenseFields): Promise<void> {
     await page.waitForSelector("#expense-form", { timeout: 15000 });
-    await page.type("#payee", fields.payee);
-    await page.type("#description", fields.description);
-    await page.evaluate((amount: number) => {
-      const input = document.querySelector<HTMLInputElement>("#amount");
-      if (input) input.value = String(amount);
-    }, fields.amount);
-    await page.select("#category", fields.category);
+    const done = new Set<FormAction>();
 
-    await Promise.all([
-      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 15000 }),
-      page.click("#submitBtn"),
-    ]);
+    for (let step = 0; step < MAX_FORM_STEPS; step++) {
+      const action = await this.chooseNextFormAction(page, fields, done);
+      this.log("info", `Agent observed the page and selected action: ${action}`);
+
+      if (action === "submit") {
+        await Promise.all([
+          page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 15000 }),
+          page.click("#submitBtn"),
+        ]);
+        return;
+      }
+
+      if (action === "done") {
+        throw new Error("Agent decided the form was complete without submitting it");
+      }
+
+      await this.executeFormAction(page, action, fields);
+      done.add(action);
+    }
+
+    throw new Error(`Agent could not complete the form within ${MAX_FORM_STEPS} steps`);
+  }
+
+  private async executeFormAction(page: Page, action: FormAction, fields: ExpenseFields): Promise<void> {
+    switch (action) {
+      case "type_payee":
+        await page.click("#payee", { clickCount: 3 });
+        await page.type("#payee", fields.payee);
+        return;
+      case "type_description":
+        await page.click("#description", { clickCount: 3 });
+        await page.type("#description", fields.description);
+        return;
+      case "type_amount":
+        await page.evaluate((amount: number) => {
+          const input = document.querySelector<HTMLInputElement>("#amount");
+          if (input) input.value = String(amount);
+        }, fields.amount);
+        return;
+      case "select_category":
+        await page.select("#category", fields.category);
+        return;
+    }
+  }
+
+  private async chooseNextFormAction(
+    page: Page,
+    fields: ExpenseFields,
+    alreadyDone: Set<FormAction>,
+  ): Promise<FormAction> {
+    const remaining = FORM_ACTIONS.filter((a) => a !== "done" && a !== "submit" && !alreadyDone.has(a));
+    const fallback: FormAction = remaining[0] ?? "submit";
+
+    try {
+      const snapshot = await this.snapshotForm(page);
+      const response = (await this.env.AI.run("@cf/meta/llama-3.2-3b-instruct", {
+        messages: [
+          {
+            role: "system",
+            content:
+              `You operate a web form one step at a time. Choose exactly ONE next action from this list: ${FORM_ACTIONS.join(", ")}. ` +
+              'Pick "submit" only once payee, description, amount, and category all already show a filled-in value in the snapshot. ' +
+              'Pick "done" only if the form has already been submitted. Reply with ONLY the action name and nothing else.',
+          },
+          {
+            role: "user",
+            content:
+              `Target values this form should end up with - payee: "${fields.payee}", description: "${fields.description}", ` +
+              `amount: ${fields.amount}, category: "${fields.category}".\n\n` +
+              `Accessibility snapshot of the current page:\n${snapshot}\n\n` +
+              `Actions already performed this run: ${[...alreadyDone].join(", ") || "none"}`,
+          },
+        ],
+      })) as { response?: string };
+
+      const candidate = (response.response ?? "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z_]/g, "");
+      const isKnownAction = (FORM_ACTIONS as readonly string[]).includes(candidate);
+      if (isKnownAction && !alreadyDone.has(candidate as FormAction)) {
+        return candidate as FormAction;
+      }
+    } catch {
+      // Model call failed or returned something unusable - fall through to
+      // the deterministic choice below so one flaky inference never stalls
+      // the run.
+    }
+    return fallback;
+  }
+
+  private async snapshotForm(page: Page): Promise<string> {
+    const root = await page.accessibility.snapshot({ interestingOnly: true });
+    const lines: string[] = [];
+    const walk = (node: AXNode | null | undefined, depth: number): void => {
+      if (!node) return;
+      const bits = [node.role];
+      if (node.name) bits.push(`"${node.name}"`);
+      if (node.value !== undefined && node.value !== "") bits.push(`value=${JSON.stringify(node.value)}`);
+      lines.push(`${"  ".repeat(depth)}- ${bits.join(" ")}`);
+      for (const child of node.children ?? []) walk(child, depth + 1);
+    };
+    walk(root, 0);
+    return lines.slice(0, 50).join("\n") || "(empty accessibility tree)";
   }
 
   private async interpretGoal(goal: string): Promise<ExpenseFields> {
     const fallback = this.fallbackExpenseFields(goal);
     try {
-      const response = (await this.env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+      const response = (await this.env.AI.run("@cf/meta/llama-3.2-3b-instruct", {
         messages: [
           {
             role: "system",
