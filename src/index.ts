@@ -1,3 +1,4 @@
+import puppeteer from "@cloudflare/puppeteer";
 import type { Env } from "./types";
 import { describeError } from "./types";
 import { handlePortalRequest } from "./portal";
@@ -20,6 +21,26 @@ export default {
     try {
       if (url.pathname.startsWith("/portal/")) {
         return await handlePortalRequest(request);
+      }
+
+      // Read-only quota diagnostic: never launches or acquires a browser.
+      // Session IDs are deliberately omitted from the response (only a
+      // count is returned) so this is safe to expose without leaking
+      // account/session details.
+      if (url.pathname === "/api/diagnostics/limits" && request.method === "GET") {
+        try {
+          const limits = await puppeteer.limits(env.BROWSER);
+          return Response.json({
+            ok: true,
+            activeSessionCount: limits.activeSessions.length,
+            maxConcurrentSessions: limits.maxConcurrentSessions,
+            allowedBrowserAcquisitions: limits.allowedBrowserAcquisitions,
+            timeUntilNextAllowedBrowserAcquisitionMs: limits.timeUntilNextAllowedBrowserAcquisition,
+            usedBrowserTimeSeconds: limits.usedBrowserTimeSeconds ?? null,
+          });
+        } catch (err) {
+          return jsonError(`Could not fetch Browser Rendering limits: ${describeError(err)}`, 502);
+        }
       }
 
       if (url.pathname === "/api/tasks" && request.method === "POST") {
