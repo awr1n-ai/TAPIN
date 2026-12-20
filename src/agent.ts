@@ -176,6 +176,21 @@ export class TapInAgent extends DurableObject<Env> {
     }
 
     const pages = await browser.pages();
+
+    // The human is only expected to complete the verification code and stop
+    // there - our own resume step clicks "Continue to submit". But a human
+    // may go ahead and click it themselves too, so handle both: already on
+    // /portal/complete (nothing left to do), or verified and waiting on
+    // /portal/verify (we still need to click continue).
+    const completePage = pages.find((p) => p.url().includes("/portal/complete"));
+    if (completePage) {
+      this.transition("RESUMED");
+      this.log("info", "Resumed the same browser session - checkpoint was already fully completed");
+      this.broadcast({ type: "state", task: this.getTaskSafe() });
+      this.ctx.waitUntil(this.finishAfterResume(browser, completePage, { alreadySubmitted: true }).catch((err) => this.fail(describeError(err))));
+      return Response.json({ ok: true });
+    }
+
     const page = pages.find((p) => p.url().includes("/portal/verify")) ?? pages[0];
     const verified = page ? await this.isCheckpointVerified(page) : false;
 
@@ -192,7 +207,7 @@ export class TapInAgent extends DurableObject<Env> {
     this.log("info", "Resumed the same browser session - checkpoint verified");
     this.broadcast({ type: "state", task: this.getTaskSafe() });
 
-    this.ctx.waitUntil(this.finishAfterResume(browser, page).catch((err) => this.fail(describeError(err))));
+    this.ctx.waitUntil(this.finishAfterResume(browser, page, { alreadySubmitted: false }).catch((err) => this.fail(describeError(err))));
     return Response.json({ ok: true });
   }
 
@@ -289,15 +304,21 @@ export class TapInAgent extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(Date.now() + HANDOFF_TIMEOUT_MS);
   }
 
-  private async finishAfterResume(browser: Browser, page: Page): Promise<void> {
+  private async finishAfterResume(
+    browser: Browser,
+    page: Page,
+    options: { alreadySubmitted: boolean },
+  ): Promise<void> {
     try {
       this.transition("RUNNING");
       this.broadcast({ type: "state", task: this.getTaskSafe() });
 
-      await Promise.all([
-        page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 15000 }),
-        page.click("#continueBtn"),
-      ]);
+      if (!options.alreadySubmitted) {
+        await Promise.all([
+          page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 15000 }),
+          page.click("#continueBtn"),
+        ]);
+      }
 
       const onCompletePage = await page
         .$eval("[data-tapin-page='complete']", (el) => el.getAttribute("data-ref"))
