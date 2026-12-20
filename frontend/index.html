@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TapIn - Human-in-the-loop Browser Agent</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">TapIn</span>
+          <span class="brand-tag">human-in-the-loop browser agent</span>
+        </div>
+        <div id="statusPill" class="status-pill" data-state="IDLE">Idle</div>
+      </header>
+
+      <main class="layout">
+        <section class="panel control-panel">
+          <h2>New run</h2>
+          <label for="goalInput">Goal</label>
+          <textarea id="goalInput" rows="3">Submit a $184.50 client dinner expense for Acme Corp, categorized as Meals</textarea>
+
+          <label for="urlInput">Starting URL</label>
+          <input id="urlInput" type="text" />
+
+          <button id="runBtn" class="primary-btn">Run demo</button>
+
+          <div id="errorBanner" class="banner banner-error" hidden></div>
+
+          <div class="section">
+            <h3>Activity timeline</h3>
+            <ol id="timeline" class="timeline"></ol>
+          </div>
+        </section>
+
+        <section class="panel view-panel">
+          <div id="humanBanner" class="banner banner-human" hidden>
+            <div>
+              <strong>Human needed.</strong>
+              <span>The agent hit a verification checkpoint it cannot complete itself.</span>
+            </div>
+            <div class="human-actions">
+              <button id="takeControlBtn" class="secondary-btn">Take control</button>
+              <button id="handBackBtn" class="secondary-btn" hidden>Hand back</button>
+            </div>
+          </div>
+
+          <div id="liveViewWrap" class="live-view-wrap">
+            <div id="liveViewPlaceholder" class="live-view-placeholder">
+              <p>Browser live view will appear here once a run starts.</p>
+            </div>
+            <iframe
+              id="liveViewFrame"
+              class="live-view-frame"
+              hidden
+              title="Live browser session"
+              allow="clipboard-read; clipboard-write"
+            ></iframe>
+          </div>
+
+          <div id="completionCard" class="banner banner-done" hidden></div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

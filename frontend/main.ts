@@ -1,0 +1,266 @@
+type TaskState = "CREATED" | "RUNNING" | "NEEDS_HUMAN" | "HUMAN_ACTIVE" | "RESUMED" | "DONE" | "FAILED";
+
+interface TaskRow {
+  id: string;
+  goal: string;
+  url: string;
+  state: TaskState;
+  session_id: string | null;
+  live_view_url: string | null;
+  error: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+interface EventRow {
+  ts: number;
+  type: "info" | "warn" | "error";
+  message: string;
+}
+
+type ServerMessage =
+  | { type: "snapshot"; task: TaskRow | null; events: EventRow[] }
+  | { type: "state"; task: TaskRow }
+  | { type: "log"; ts: number; level: EventRow["type"]; message: string };
+
+const $ = <T extends HTMLElement>(id: string): T => {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing #${id}`);
+  return el as T;
+};
+
+const goalInput = $<HTMLTextAreaElement>("goalInput");
+const urlInput = $<HTMLInputElement>("urlInput");
+const runBtn = $<HTMLButtonElement>("runBtn");
+const statusPill = $<HTMLDivElement>("statusPill");
+const errorBanner = $<HTMLDivElement>("errorBanner");
+const timeline = $<HTMLOListElement>("timeline");
+const humanBanner = $<HTMLDivElement>("humanBanner");
+const takeControlBtn = $<HTMLButtonElement>("takeControlBtn");
+const handBackBtn = $<HTMLButtonElement>("handBackBtn");
+const liveViewFrame = $<HTMLIFrameElement>("liveViewFrame");
+const liveViewPlaceholder = $<HTMLDivElement>("liveViewPlaceholder");
+const completionCard = $<HTMLDivElement>("completionCard");
+
+urlInput.value = `${location.origin}/portal/expense`;
+
+let taskId: string | null = null;
+let socket: WebSocket | null = null;
+let reconnectAttempts = 0;
+let reconnectTimer: number | null = null;
+
+function setStatus(state: TaskState | "IDLE"): void {
+  statusPill.dataset.state = state;
+  statusPill.textContent = state.replace("_", " ").toLowerCase();
+}
+
+function showError(message: string | null): void {
+  if (!message) {
+    errorBanner.hidden = true;
+    errorBanner.textContent = "";
+    return;
+  }
+  errorBanner.hidden = false;
+  errorBanner.textContent = message;
+}
+
+function addTimelineEntry(ts: number, level: EventRow["type"], message: string): void {
+  const li = document.createElement("li");
+  li.className = `log-${level}`;
+  const time = document.createElement("time");
+  time.textContent = new Date(ts).toLocaleTimeString();
+  li.appendChild(time);
+  li.appendChild(document.createTextNode(message));
+  timeline.appendChild(li);
+  timeline.scrollTop = timeline.scrollHeight;
+}
+
+function resetUiForNewRun(): void {
+  timeline.innerHTML = "";
+  showError(null);
+  completionCard.hidden = true;
+  humanBanner.hidden = true;
+  takeControlBtn.hidden = false;
+  takeControlBtn.disabled = false;
+  handBackBtn.hidden = true;
+  handBackBtn.disabled = false;
+  liveViewFrame.hidden = true;
+  liveViewFrame.removeAttribute("src");
+  liveViewPlaceholder.hidden = false;
+  liveViewPlaceholder.textContent = "Browser live view will appear here once a run starts.";
+}
+
+function renderTask(task: TaskRow): void {
+  setStatus(task.state);
+
+  if (task.state === "FAILED") {
+    showError(task.error ?? "The run failed.");
+    runBtn.disabled = false;
+    runBtn.textContent = "Run demo";
+  } else if (task.state !== "DONE") {
+    showError(null);
+  }
+
+  if (task.state === "NEEDS_HUMAN") {
+    humanBanner.hidden = false;
+    takeControlBtn.hidden = false;
+    takeControlBtn.disabled = false;
+    handBackBtn.hidden = true;
+    liveViewPlaceholder.hidden = !task.live_view_url;
+    if (task.live_view_url) {
+      liveViewPlaceholder.textContent = 'Click "Take control" to open the live browser session.';
+    }
+  } else if (task.state === "HUMAN_ACTIVE") {
+    humanBanner.hidden = false;
+    takeControlBtn.hidden = true;
+    handBackBtn.hidden = false;
+    handBackBtn.disabled = false;
+    if (task.live_view_url && liveViewFrame.getAttribute("src") !== task.live_view_url) {
+      liveViewFrame.src = task.live_view_url;
+      liveViewFrame.hidden = false;
+      liveViewPlaceholder.hidden = true;
+    }
+  } else if (task.state === "RESUMED" || task.state === "RUNNING") {
+    humanBanner.hidden = true;
+  }
+
+  if (task.state === "DONE") {
+    humanBanner.hidden = true;
+    liveViewFrame.hidden = true;
+    liveViewPlaceholder.hidden = false;
+    liveViewPlaceholder.textContent = "Run complete. Start another run to watch it again.";
+    completionCard.hidden = false;
+    completionCard.textContent =
+      `Done.\nGoal: ${task.goal}\nStarted: ${new Date(task.created_at).toLocaleTimeString()}\n` +
+      `Finished: ${new Date(task.updated_at).toLocaleTimeString()}`;
+    runBtn.disabled = false;
+    runBtn.textContent = "Run demo";
+  }
+
+  if (task.state === "FAILED") {
+    humanBanner.hidden = true;
+  }
+}
+
+function connectSocket(id: string): void {
+  if (socket) {
+    socket.onclose = null;
+    socket.close();
+  }
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  socket = new WebSocket(`${protocol}//${location.host}/api/tasks/${id}/ws`);
+
+  socket.onopen = () => {
+    reconnectAttempts = 0;
+  };
+
+  socket.onmessage = (event) => {
+    let msg: ServerMessage;
+    try {
+      msg = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (msg.type === "snapshot") {
+      timeline.innerHTML = "";
+      for (const e of msg.events) addTimelineEntry(e.ts, e.type, e.message);
+      if (msg.task) renderTask(msg.task);
+    } else if (msg.type === "state") {
+      renderTask(msg.task);
+    } else if (msg.type === "log") {
+      addTimelineEntry(msg.ts, msg.level, msg.message);
+    }
+  };
+
+  socket.onclose = () => {
+    if (taskId !== id) return; // superseded by a newer run
+    reconnectAttempts += 1;
+    if (reconnectAttempts > 8) {
+      showError("Lost connection to the agent and could not reconnect. Start a new run.");
+      return;
+    }
+    const delay = Math.min(1000 * reconnectAttempts, 5000);
+    reconnectTimer = window.setTimeout(() => connectSocket(id), delay);
+  };
+}
+
+async function postJson<T>(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T }> {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: body ? { "content-type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = (await res.json().catch(() => ({ ok: false, error: "Invalid server response" }))) as T;
+  return { ok: res.ok, status: res.status, data };
+}
+
+runBtn.addEventListener("click", async () => {
+  const goal = goalInput.value.trim();
+  const url = urlInput.value.trim();
+
+  if (!goal) {
+    showError("Enter a goal before running the demo.");
+    return;
+  }
+  if (!url) {
+    showError("Enter a starting URL before running the demo.");
+    return;
+  }
+
+  runBtn.disabled = true;
+  runBtn.textContent = "Starting...";
+  resetUiForNewRun();
+
+  if (reconnectTimer) window.clearTimeout(reconnectTimer);
+
+  const created = await postJson<{ ok: boolean; error?: string; taskId?: string; task?: TaskRow }>("/api/tasks", {
+    goal,
+    url,
+  });
+
+  if (!created.ok || !created.data.taskId) {
+    showError(created.data.error ?? "Could not create the task.");
+    runBtn.disabled = false;
+    runBtn.textContent = "Run demo";
+    return;
+  }
+
+  taskId = created.data.taskId;
+  reconnectAttempts = 0;
+  connectSocket(taskId);
+  setStatus("CREATED");
+
+  const started = await postJson<{ ok: boolean; error?: string }>(`/api/tasks/${taskId}/start`);
+  if (!started.ok) {
+    showError(started.data.error ?? "Could not start the agent.");
+    runBtn.disabled = false;
+    runBtn.textContent = "Run demo";
+    return;
+  }
+
+  runBtn.textContent = "Running...";
+});
+
+takeControlBtn.addEventListener("click", async () => {
+  if (!taskId) return;
+  takeControlBtn.disabled = true;
+  const res = await postJson<{ ok: boolean; error?: string; task?: TaskRow }>(`/api/tasks/${taskId}/take-control`);
+  if (!res.ok) {
+    showError(res.data.error ?? "Could not take control.");
+    takeControlBtn.disabled = false;
+    return;
+  }
+  if (res.data.task) renderTask(res.data.task);
+});
+
+handBackBtn.addEventListener("click", async () => {
+  if (!taskId) return;
+  handBackBtn.disabled = true;
+  const res = await postJson<{ ok: boolean; error?: string }>(`/api/tasks/${taskId}/hand-back`);
+  if (!res.ok) {
+    showError(res.data.error ?? "Could not hand back control yet.");
+    handBackBtn.disabled = false;
+    return;
+  }
+  showError(null);
+});
