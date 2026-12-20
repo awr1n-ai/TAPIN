@@ -7,6 +7,15 @@
   "observability": {
     "enabled": true
   },
+  // Comma-separated allowlist of cross-origin frontends permitted to call
+  // /api/*, e.g. a Vercel-hosted copy of frontend/. Not a secret - this is
+  // public CORS configuration. The Worker's own origin (the existing
+  // same-origin Cloudflare-hosted frontend) is always allowed regardless
+  // of this list. Update the placeholder below once the Vercel project's
+  // real domain is known, then redeploy.
+  "vars": {
+    "ALLOWED_ORIGINS": "https://tapin.vercel.app,http://localhost:3000,http://localhost:5173"
+  },
   "assets": {
     "directory": "./frontend/dist",
     "binding": "ASSETS",

@@ -44,7 +44,17 @@ const liveViewExternalLink = $<HTMLAnchorElement>("liveViewExternalLink");
 const liveViewFallbackHint = $<HTMLParagraphElement>("liveViewFallbackHint");
 const completionCard = $<HTMLDivElement>("completionCard");
 
-urlInput.value = `${location.origin}/portal/expense`;
+// Single source of truth for where the Cloudflare Worker backend lives.
+// Empty meta content (the default, same-origin deployment) falls back to
+// this page's own origin - identical to the previous hardcoded behavior.
+const BACKEND_ORIGIN = (() => {
+  const configured = document
+    .querySelector<HTMLMetaElement>('meta[name="tapin-backend-origin"]')
+    ?.content?.trim();
+  return configured && !configured.startsWith("%") ? configured.replace(/\/$/, "") : location.origin;
+})();
+
+urlInput.value = `${BACKEND_ORIGIN}/portal/expense`;
 
 let taskId: string | null = null;
 let socket: WebSocket | null = null;
@@ -217,8 +227,9 @@ function connectSocket(id: string): void {
     socket.onclose = null;
     socket.close();
   }
-  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  socket = new WebSocket(`${protocol}//${location.host}/api/tasks/${id}/ws`);
+  const backendUrl = new URL(BACKEND_ORIGIN);
+  const protocol = backendUrl.protocol === "https:" ? "wss:" : "ws:";
+  socket = new WebSocket(`${protocol}//${backendUrl.host}/api/tasks/${id}/ws`);
 
   socket.onopen = () => {
     reconnectAttempts = 0;
@@ -255,7 +266,7 @@ function connectSocket(id: string): void {
 }
 
 async function postJson<T>(path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T }> {
-  const res = await fetch(path, {
+  const res = await fetch(`${BACKEND_ORIGIN}${path}`, {
     method: "POST",
     headers: body ? { "content-type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,

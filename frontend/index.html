@@ -3,6 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Centralized backend location. Empty (the default, used for the
+      existing same-origin Cloudflare deployment) means "use this page's
+      own origin" - unchanged behavior. When the frontend is hosted
+      separately (e.g. Vercel), the build process (frontend/build.mjs)
+      substitutes this with the Cloudflare Worker's absolute origin from
+      the TAPIN_BACKEND_ORIGIN environment variable. This is the ONLY
+      place the backend URL is configured; main.ts reads it from here.
+    -->
+    <meta name="tapin-backend-origin" content="%TAPIN_BACKEND_ORIGIN%" />
     <title>TapIn - Human-in-the-loop Browser Agent</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
