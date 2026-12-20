@@ -18,6 +18,12 @@
 
 * { box-sizing: border-box; }
 
+/* .banner-human and .link-btn set their own `display`, which otherwise beats
+   the UA's [hidden] rule (author origin wins over user-agent origin
+   regardless of specificity). Without this, hidden elements with an
+   explicit display override render anyway. */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   background: var(--bg);
